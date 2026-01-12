@@ -76,3 +76,44 @@ This guide outlines the steps to create an Azure Data Explorer (Kusto) cluster a
     - **laws_workspace_id:** Log Analytics Workspace ID [Workspace ID]
     - **laws_shared_key:** Log Analytics Shared Key [Primary Key]
     - **telemetry_table_name:** Name of the table in Log Analytics SAP_AUTOMATION_QA
+## Azure Blob Storage Setup
+
+1. **Log in to the Azure Portal:**  
+   Navigate to [Azure Portal](https://portal.azure.com) and sign in with your Azure credentials.
+
+2. **Create a Storage Account (if needed):**  
+   - Click on "Create a resource" and search for "Storage account."
+   - Click "Create."
+   - Fill in the required details:
+     - **Subscription and Resource Group:** Select the desired subscription and resource group.
+     - **Storage account name:** Provide a unique storage account name (lowercase letters and numbers only).
+     - **Region:** Choose the region where the storage account will reside.
+     - **Performance:** Select Standard or Premium based on your needs.
+     - **Redundancy:** Choose the redundancy option (LRS, GRS, etc.).
+   - Click "Review + Create" and then "Create" to deploy the storage account.
+
+3. **Create a Container:**
+   - Once the storage account is deployed, navigate to the storage account resource.
+   - Under "Data storage," click on "Containers."
+   - Click "+ Container" and provide a container name (e.g., "sap-telemetry").
+   - Set the public access level (typically "Private" for telemetry data).
+   - Click "Create."
+
+4. **Get the Connection String:**
+   - In the storage account resource, go to "Access keys" under "Security + networking."
+   - Copy either the "Connection string" from key1 or key2.
+   - Keep this connection string secure as it provides full access to the storage account.
+
+5. **Assign Azure Roles (if using Managed Identity - Optional):**
+   If you prefer to use Managed Identity instead of connection strings:
+   - Navigate to the Storage Account resource.
+   - Click on "Access control (IAM)."
+   - Click "Add role assignment."
+   - Assign the "Storage Blob Data Contributor" role to your managed identity.
+   - Click "Save."
+
+   **Note:** The current implementation uses connection strings for authentication. Managed Identity support can be added in future versions.
+
+6. **Parameters**
+    - **blob_storage_connection_string:** Azure Blob Storage Connection String [Access Keys > Connection string]
+    - **blob_storage_container_name:** Container name where telemetry data will be stored (e.g., "sap-telemetry")

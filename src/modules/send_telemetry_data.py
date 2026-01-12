@@ -85,6 +85,18 @@ options:
             - Required when telemetry_data_destination is "azuredataexplorer"
         type: str
         required: false
+    blob_storage_connection_string:
+        description:
+            - Azure Blob Storage connection string
+            - Required when telemetry_data_destination is "blobstorage"
+        type: str
+        required: false
+    blob_storage_container_name:
+        description:
+            - Azure Blob Storage container name for telemetry data
+            - Required when telemetry_data_destination is "blobstorage"
+        type: str
+        required: false
     workspace_directory:
         description:
             - Directory for storing local log files
@@ -96,11 +108,13 @@ author:
 notes:
     - Uses managed identity authentication for Azure Data Explorer
     - Uses shared key authentication for Log Analytics Workspace
+    - Uses connection string authentication for Azure Blob Storage
     - Always writes a local log file regardless of telemetry destination
 requirements:
     - python >= 3.6
     - azure-kusto-data
     - azure-kusto-ingest
+    - azure-storage-blob
     - requests
     - pandas
 """
@@ -124,6 +138,15 @@ EXAMPLES = r"""
     adx_cluster_fqdn: "https://cluster.region.kusto.windows.net"
     adx_client_id: "{{ adx_client_id }}"
     telemetry_table_name: "TestResults"
+    workspace_directory: "/var/log/sap-automation-qa"
+  register: telemetry_result
+
+- name: Send telemetry data to Azure Blob Storage
+  send_telemetry_data:
+    test_group_json_data: "{{ test_results }}"
+    telemetry_data_destination: "blobstorage"
+    blob_storage_connection_string: "{{ blob_storage_connection_string }}"
+    blob_storage_container_name: "sap-telemetry"
     workspace_directory: "/var/log/sap-automation-qa"
   register: telemetry_result
 
@@ -301,6 +324,54 @@ class TelemetryDataSender(SapAutomationQA):
         )
         return response
 
+    def send_telemetry_data_to_blobstorage(self, telemetry_json_data: str) -> Any:
+        """
+        Sends telemetry data to Azure Blob Storage.
+
+        :param telemetry_json_data: JSON data to be sent to Blob Storage.
+        :type telemetry_json_data: str
+        :return: Response from the Blob Storage API.
+        :rtype: Any
+        """
+        from azure.storage.blob import BlobServiceClient
+
+        connection_string = self.module_params["blob_storage_connection_string"]
+        container_name = self.module_params["blob_storage_container_name"]
+        
+        blob_service_client = BlobServiceClient.from_connection_string(connection_string)
+        
+        # Create container if it doesn't exist
+        try:
+            container_client = blob_service_client.get_container_client(container_name)
+            if not container_client.exists():
+                container_client.create_container()
+        except Exception as ex:
+            self.log(
+                logging.WARNING,
+                f"Could not verify/create container: {ex}. Attempting to upload anyway.",
+            )
+        
+        # Create blob name with timestamp and test group ID
+        test_group_id = self.result["telemetry_data"].get("TestGroupInvocationId", "unknown")
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        blob_name = f"telemetry/{test_group_id}_{timestamp}.json"
+        
+        # Upload the telemetry data
+        blob_client = blob_service_client.get_blob_client(
+            container=container_name, blob=blob_name
+        )
+        response = blob_client.upload_blob(
+            data=telemetry_json_data,
+            overwrite=True,
+            content_settings={"content_type": "application/json"},
+        )
+        
+        self.log(
+            logging.INFO,
+            f"Telemetry data uploaded to blob: {blob_name}",
+        )
+        return response
+
     def validate_params(self) -> bool:
         """
         Validate the telemetry data destination parameters.
@@ -323,6 +394,14 @@ class TelemetryDataSender(SapAutomationQA):
                 "telemetry_table_name",
                 "adx_cluster_fqdn",
                 "adx_client_id",
+            ]
+            missing_params = [param for param in required_params if param not in self.module_params]
+            if missing_params:
+                return False
+        elif telemetry_data_destination == TelemetryDataDestination.BLOB_STORAGE.value:
+            required_params = [
+                "blob_storage_connection_string",
+                "blob_storage_container_name",
             ]
             missing_params = [param for param in required_params if param not in self.module_params]
             if missing_params:
@@ -361,6 +440,7 @@ class TelemetryDataSender(SapAutomationQA):
         if self.module_params["telemetry_data_destination"] in [
             TelemetryDataDestination.KUSTO.value,
             TelemetryDataDestination.LOG_ANALYTICS.value,
+            TelemetryDataDestination.BLOB_STORAGE.value,
         ]:
             self.log(logging.INFO, "Validating parameters for telemetry data destination ")
 
@@ -423,6 +503,8 @@ def run_module() -> None:
         adx_database_name=dict(type="str", required=False),
         adx_cluster_fqdn=dict(type="str", required=False),
         adx_client_id=dict(type="str", required=False),
+        blob_storage_connection_string=dict(type="str", required=False, no_log=True),
+        blob_storage_container_name=dict(type="str", required=False),
         workspace_directory=dict(type="str", required=True),
     )
 

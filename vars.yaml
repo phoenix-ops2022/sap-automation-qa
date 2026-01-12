@@ -25,7 +25,7 @@ WORKSPACES_DIR:             WORKSPACES
 AUTHENTICATION_TYPE:        SSHKEY
 
 # Test Results Destination
-# Options: Azure Log Analytics Workspace: azureloganalytics, Azure Data Explorer: azuredataexplorer
+# Options: Azure Log Analytics Workspace: azureloganalytics, Azure Data Explorer: azuredataexplorer, Azure Blob Storage: blobstorage
 telemetry_data_destination: null
 
 # table name for telemetry data
@@ -39,3 +39,6 @@ laws_workspace_id:          null
 adx_database_name:          null
 adx_cluster_fqdn:           null
 adx_client_id:              null
+# Properties for Azure Blob Storage
+blob_storage_connection_string: null
+blob_storage_container_name:    null

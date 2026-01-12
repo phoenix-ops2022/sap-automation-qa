@@ -192,6 +192,7 @@ AUTHENTICATION_TYPE:
 # The destination of the telemetry data. Supported values are:
 # - azureloganalytics
 # - azuredataexplorer (only recommended for long-term storage)
+# - blobstorage (for long-term archival to Azure Blob Storage)
 telemetry_data_destination: "azureloganalytics"
 
 # The name of the telemetry table in the telemetry data destination.
@@ -205,6 +206,10 @@ laws_workspace_id: "your-log-analytics-workspace-id"
 adx_cluster_fqdn: "your-adx-cluster-fqdn"
 adx_database_name: "your-adx-database-name"
 ade_client_id: "your-adx-client-id"
+
+# The connection string and container name for Azure Blob Storage.
+blob_storage_connection_string: "your-blob-storage-connection-string"
+blob_storage_container_name: "your-blob-storage-container-name"
 ```
 
 #### 2.2. System Configuration (WORKSPACES)

@@ -57,6 +57,22 @@ class TestTelemetryDataSender:
         }
 
     @pytest.fixture
+    def module_params_blob(self):
+        """
+        Fixture for providing sample module parameters for blob storage.
+
+        :return: Sample module parameters.
+        :rtype: dict
+        """
+        return {
+            "test_group_json_data": {"TestGroupInvocationId": "12345"},
+            "telemetry_data_destination": "blobstorage",
+            "blob_storage_connection_string": "DefaultEndpointsProtocol=https;AccountName=test;AccountKey=key==;EndpointSuffix=core.windows.net",
+            "blob_storage_container_name": "sap-telemetry",
+            "workspace_directory": "/tmp",
+        }
+
+    @pytest.fixture
     def telemetry_data_sender(self, module_params):
         """
         Fixture for creating a TelemetryDataSender instance.
@@ -79,6 +95,18 @@ class TestTelemetryDataSender:
         :rtype: TelemetryDataSender
         """
         return TelemetryDataSender(module_params_adx)
+
+    @pytest.fixture
+    def telemetry_data_sender_blob(self, module_params_blob):
+        """
+        Fixture for creating a TelemetryDataSender instance for blob storage.
+
+        :param module_params_blob: Sample module parameters.
+        :type module_params_blob: dict
+        :return: TelemetryDataSender instance.
+        :rtype: TelemetryDataSender
+        """
+        return TelemetryDataSender(module_params_blob)
 
     def test_send_telemetry_data_to_azuredataexplorer(self, mocker, telemetry_data_sender):
         """
@@ -131,6 +159,38 @@ class TestTelemetryDataSender:
         :type telemetry_data_sender_adx: TelemetryDataSender
         """
         assert telemetry_data_sender_adx.validate_params() is True
+
+    def test_validate_params_blob(self, telemetry_data_sender_blob):
+        """
+        Test the validate_params method for Blob Storage.
+
+        :param telemetry_data_sender_blob: TelemetryDataSender instance.
+        :type telemetry_data_sender_blob: TelemetryDataSender
+        """
+        assert telemetry_data_sender_blob.validate_params() is True
+
+    def test_send_telemetry_data_to_blobstorage(self, mocker, telemetry_data_sender_blob):
+        """
+        Test the send_telemetry_data_to_blobstorage method.
+
+        :param mocker: Mocker fixture for mocking functions.
+        :type mocker: pytest_mock.MockerFixture
+        :param telemetry_data_sender_blob: TelemetryDataSender instance.
+        :type telemetry_data_sender_blob: TelemetryDataSender
+        """
+        mock_blob_service = mocker.patch("azure.storage.blob.BlobServiceClient.from_connection_string")
+        mock_blob_client = mocker.MagicMock()
+        mock_blob_client.upload_blob.return_value = {"etag": "test_etag"}
+        mock_blob_service.return_value.get_blob_client.return_value = mock_blob_client
+        mock_container_client = mocker.MagicMock()
+        mock_container_client.exists.return_value = True
+        mock_blob_service.return_value.get_container_client.return_value = mock_container_client
+
+        response = telemetry_data_sender_blob.send_telemetry_data_to_blobstorage(
+            telemetry_json_data=json.dumps({"key": "value"})
+        )
+        assert response["etag"] == "test_etag"
+        mock_blob_client.upload_blob.assert_called_once()
 
     def test_write_log_file(self, mocker, telemetry_data_sender):
         """

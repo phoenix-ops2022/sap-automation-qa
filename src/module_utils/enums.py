@@ -14,6 +14,7 @@ class TelemetryDataDestination(Enum):
 
     KUSTO = "azuredataexplorer"
     LOG_ANALYTICS = "azureloganalytics"
+    BLOB_STORAGE = "blobstorage"
 
 
 class TestStatus(Enum):
