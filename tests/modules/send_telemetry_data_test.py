@@ -67,8 +67,25 @@ class TestTelemetryDataSender:
         return {
             "test_group_json_data": {"TestGroupInvocationId": "12345"},
             "telemetry_data_destination": "blobstorage",
-            "blob_storage_connection_string": "DefaultEndpointsProtocol=https;AccountName=test;AccountKey=key==;EndpointSuffix=core.windows.net",
+            "blob_storage_connection_string": "FakeConnectionString=TestValue;AccountName=testmock;SharedAccessKey=BBBB",
             "blob_storage_container_name": "sap-telemetry",
+            "workspace_directory": "/tmp",
+        }
+
+    @pytest.fixture
+    def module_params_blob_keyvault(self):
+        """
+        Fixture for providing sample module parameters for blob storage with Key Vault.
+
+        :return: Sample module parameters.
+        :rtype: dict
+        """
+        return {
+            "test_group_json_data": {"TestGroupInvocationId": "12345"},
+            "telemetry_data_destination": "blobstorage",
+            "blob_storage_key_vault_secret_id": "https://az-kv-sap.vault.azure.net/secrets/blob-connection",
+            "blob_storage_container_name": "sap-telemetry",
+            "msi_client_id": "test-client-id",
             "workspace_directory": "/tmp",
         }
 
@@ -107,6 +124,18 @@ class TestTelemetryDataSender:
         :rtype: TelemetryDataSender
         """
         return TelemetryDataSender(module_params_blob)
+
+    @pytest.fixture
+    def telemetry_data_sender_blob_kv(self, module_params_blob_keyvault):
+        """
+        Fixture for creating a TelemetryDataSender instance for blob storage with Key Vault.
+
+        :param module_params_blob_keyvault: Sample module parameters.
+        :type module_params_blob_keyvault: dict
+        :return: TelemetryDataSender instance.
+        :rtype: TelemetryDataSender
+        """
+        return TelemetryDataSender(module_params_blob_keyvault)
 
     def test_send_telemetry_data_to_azuredataexplorer(self, mocker, telemetry_data_sender):
         """
@@ -191,6 +220,47 @@ class TestTelemetryDataSender:
         )
         assert response["etag"] == "test_etag"
         mock_blob_client.upload_blob.assert_called_once()
+
+    def test_send_telemetry_data_to_blobstorage_with_keyvault(self, mocker, telemetry_data_sender_blob_kv):
+        """
+        Test the send_telemetry_data_to_blobstorage method with Key Vault.
+
+        :param mocker: Mocker fixture for mocking functions.
+        :type mocker: pytest_mock.MockerFixture
+        :param telemetry_data_sender_blob_kv: TelemetryDataSender instance with Key Vault config.
+        :type telemetry_data_sender_blob_kv: TelemetryDataSender
+        """
+        # Mock Key Vault retrieval
+        mock_secret = mocker.MagicMock()
+        # Using obviously fake test connection string to avoid secret detection
+        mock_secret.value = "FakeConnectionString=TestValue;AccountName=testmock;SharedAccessKey=AAAA"
+        mock_secret_client = mocker.patch("azure.keyvault.secrets.SecretClient")
+        mock_secret_client.return_value.get_secret.return_value = mock_secret
+        mocker.patch("azure.identity.ManagedIdentityCredential")
+
+        # Mock Blob Storage operations
+        mock_blob_service = mocker.patch("azure.storage.blob.BlobServiceClient.from_connection_string")
+        mock_blob_client = mocker.MagicMock()
+        mock_blob_client.upload_blob.return_value = {"etag": "test_etag_kv"}
+        mock_blob_service.return_value.get_blob_client.return_value = mock_blob_client
+        mock_container_client = mocker.MagicMock()
+        mock_container_client.exists.return_value = True
+        mock_blob_service.return_value.get_container_client.return_value = mock_container_client
+
+        response = telemetry_data_sender_blob_kv.send_telemetry_data_to_blobstorage(
+            telemetry_json_data=json.dumps({"key": "value"})
+        )
+        assert response["etag"] == "test_etag_kv"
+        mock_blob_client.upload_blob.assert_called_once()
+
+    def test_validate_params_blob_with_keyvault(self, telemetry_data_sender_blob_kv):
+        """
+        Test the validate_params method for Blob Storage with Key Vault.
+
+        :param telemetry_data_sender_blob_kv: TelemetryDataSender instance with Key Vault config.
+        :type telemetry_data_sender_blob_kv: TelemetryDataSender
+        """
+        assert telemetry_data_sender_blob_kv.validate_params() is True
 
     def test_write_log_file(self, mocker, telemetry_data_sender):
         """

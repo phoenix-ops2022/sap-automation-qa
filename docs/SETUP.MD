@@ -208,8 +208,18 @@ adx_database_name: "your-adx-database-name"
 ade_client_id: "your-adx-client-id"
 
 # The connection string and container name for Azure Blob Storage.
+# Option 1: Direct connection string (not recommended for production)
 blob_storage_connection_string: "your-blob-storage-connection-string"
 blob_storage_container_name: "your-blob-storage-container-name"
+
+# Option 2: Key Vault secret (recommended for production)
+# Store the connection string in Azure Key Vault and reference it
+# Format: https://<vault-name>.vault.azure.net/secrets/<secret-name>
+# Example: https://az-kv-sap-aid-eastus.vault.azure.net/secrets/blob-connection-string
+blob_storage_key_vault_secret_id: "your-key-vault-secret-id"
+
+# Managed Identity Client ID (optional, leave empty for system-assigned identity)
+msi_client_id: "your-managed-identity-client-id"
 ```
 
 #### 2.2. System Configuration (WORKSPACES)

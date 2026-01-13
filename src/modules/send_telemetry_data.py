@@ -88,13 +88,28 @@ options:
     blob_storage_connection_string:
         description:
             - Azure Blob Storage connection string
-            - Required when telemetry_data_destination is "blobstorage"
+            - Required when telemetry_data_destination is "blobstorage" and not using Key Vault
+            - If blob_storage_key_vault_secret_id is provided, this will be ignored
         type: str
         required: false
     blob_storage_container_name:
         description:
             - Azure Blob Storage container name for telemetry data
             - Required when telemetry_data_destination is "blobstorage"
+        type: str
+        required: false
+    blob_storage_key_vault_secret_id:
+        description:
+            - Azure Key Vault Secret ID containing the blob storage connection string
+            - Format: https://<vault-name>.vault.azure.net/secrets/<secret-name>/<version>
+            - When provided, connection string will be retrieved from Key Vault using managed identity
+            - Recommended for production use instead of blob_storage_connection_string
+        type: str
+        required: false
+    msi_client_id:
+        description:
+            - Managed Identity Client ID for Key Vault authentication
+            - Optional; if not provided, system-assigned managed identity will be used
         type: str
         required: false
     workspace_directory:
@@ -115,6 +130,8 @@ requirements:
     - azure-kusto-data
     - azure-kusto-ingest
     - azure-storage-blob
+    - azure-keyvault-secrets
+    - azure-identity
     - requests
     - pandas
 """
@@ -147,6 +164,16 @@ EXAMPLES = r"""
     telemetry_data_destination: "blobstorage"
     blob_storage_connection_string: "{{ blob_storage_connection_string }}"
     blob_storage_container_name: "sap-telemetry"
+    workspace_directory: "/var/log/sap-automation-qa"
+  register: telemetry_result
+
+- name: Send telemetry to Blob Storage using Key Vault (Recommended)
+  send_telemetry_data:
+    test_group_json_data: "{{ test_results }}"
+    telemetry_data_destination: "blobstorage"
+    blob_storage_key_vault_secret_id: "https://az-kv-sap.vault.azure.net/secrets/blob-connection-string"
+    blob_storage_container_name: "sap-telemetry"
+    msi_client_id: "{{ managed_identity_client_id }}"
     workspace_directory: "/var/log/sap-automation-qa"
   register: telemetry_result
 
@@ -324,6 +351,52 @@ class TelemetryDataSender(SapAutomationQA):
         )
         return response
 
+    def _get_connection_string_from_key_vault(self, secret_id: str) -> str:
+        """
+        Retrieves connection string from Azure Key Vault using managed identity.
+
+        :param secret_id: The Key Vault secret ID containing the connection string.
+        :type secret_id: str
+        :return: The connection string retrieved from Key Vault.
+        :rtype: str
+        :raises Exception: If retrieval fails or secret is empty.
+        """
+        from azure.identity import ManagedIdentityCredential
+        from azure.keyvault.secrets import SecretClient
+
+        try:
+            # Create credential using MSI client ID if provided
+            if self.module_params.get("msi_client_id"):
+                credential = ManagedIdentityCredential(
+                    client_id=self.module_params["msi_client_id"]
+                )
+            else:
+                credential = ManagedIdentityCredential()
+
+            # Extract vault URL from secret ID
+            # Format: https://<vault-name>.vault.azure.net/secrets/<secret-name>/<version>
+            vault_url = "/".join(secret_id.split("/")[:3])
+
+            # Create secret client and retrieve secret
+            secret_client = SecretClient(vault_url=vault_url, credential=credential)
+            secret = secret_client.get_secret(secret_id.split("/")[-2])
+
+            if not secret.value:
+                raise ValueError("Secret value is empty")
+
+            self.log(
+                logging.INFO,
+                f"Successfully retrieved connection string from Key Vault: {vault_url}",
+            )
+            return secret.value
+
+        except Exception as ex:
+            self.log(
+                logging.ERROR,
+                f"Failed to retrieve connection string from Key Vault: {ex}",
+            )
+            raise
+
     def send_telemetry_data_to_blobstorage(self, telemetry_json_data: str) -> Any:
         """
         Sends telemetry data to Azure Blob Storage.
@@ -335,7 +408,18 @@ class TelemetryDataSender(SapAutomationQA):
         """
         from azure.storage.blob import BlobServiceClient
 
-        connection_string = self.module_params["blob_storage_connection_string"]
+        # Get connection string from Key Vault or direct parameter
+        if self.module_params.get("blob_storage_key_vault_secret_id"):
+            self.log(
+                logging.INFO,
+                "Retrieving blob storage connection string from Key Vault",
+            )
+            connection_string = self._get_connection_string_from_key_vault(
+                self.module_params["blob_storage_key_vault_secret_id"]
+            )
+        else:
+            connection_string = self.module_params["blob_storage_connection_string"]
+
         container_name = self.module_params["blob_storage_container_name"]
         
         blob_service_client = BlobServiceClient.from_connection_string(connection_string)
@@ -399,12 +483,13 @@ class TelemetryDataSender(SapAutomationQA):
             if missing_params:
                 return False
         elif telemetry_data_destination == TelemetryDataDestination.BLOB_STORAGE.value:
-            required_params = [
-                "blob_storage_connection_string",
-                "blob_storage_container_name",
-            ]
-            missing_params = [param for param in required_params if param not in self.module_params]
-            if missing_params:
+            # Container name is always required
+            if "blob_storage_container_name" not in self.module_params:
+                return False
+            # Either connection string OR Key Vault secret ID must be provided
+            has_connection_string = "blob_storage_connection_string" in self.module_params
+            has_key_vault_secret = "blob_storage_key_vault_secret_id" in self.module_params
+            if not (has_connection_string or has_key_vault_secret):
                 return False
         return True
 
@@ -505,6 +590,8 @@ def run_module() -> None:
         adx_client_id=dict(type="str", required=False),
         blob_storage_connection_string=dict(type="str", required=False, no_log=True),
         blob_storage_container_name=dict(type="str", required=False),
+        blob_storage_key_vault_secret_id=dict(type="str", required=False),
+        msi_client_id=dict(type="str", required=False),
         workspace_directory=dict(type="str", required=True),
     )
 

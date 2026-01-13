@@ -102,18 +102,37 @@ This guide outlines the steps to create an Azure Data Explorer (Kusto) cluster a
 4. **Get the Connection String:**
    - In the storage account resource, go to "Access keys" under "Security + networking."
    - Copy either the "Connection string" from key1 or key2.
-   - Keep this connection string secure as it provides full access to the storage account.
+   - **For production use:** Store this connection string in Azure Key Vault (see step 5).
 
-5. **Assign Azure Roles (if using Managed Identity - Optional):**
-   If you prefer to use Managed Identity instead of connection strings:
-   - Navigate to the Storage Account resource.
+5. **Store Connection String in Azure Key Vault (Recommended for Production):**
+   - Navigate to your Key Vault (e.g., "az-kv-sap-aid-eastus") in the Azure Portal.
+   - Go to "Secrets" under "Objects."
+   - Click "+ Generate/Import."
+   - Name: "blob-connection-string" (or your preferred name).
+   - Value: Paste the connection string from step 4.
+   - Click "Create."
+   - After creation, click on the secret, then the current version.
+   - Copy the "Secret Identifier" - this is your `blob_storage_key_vault_secret_id`.
+   - Format: `https://<vault-name>.vault.azure.net/secrets/<secret-name>/<version>`
+
+6. **Assign Azure Roles for Key Vault Access:**
+   The managed identity needs permission to read secrets from Key Vault:
+   - Navigate to your Key Vault in the Azure Portal.
    - Click on "Access control (IAM)."
    - Click "Add role assignment."
-   - Assign the "Storage Blob Data Contributor" role to your managed identity.
-   - Click "Save."
+   - Select the "Key Vault Secrets User" role.
+   - For "Assign access to", choose "Managed identity."
+   - Click "+ Select members", choose your subscription.
+   - Under "Managed identity", select your user-assigned or system-assigned identity.
+   - Click "Review + assign."
 
-   **Note:** The current implementation uses connection strings for authentication. Managed Identity support can be added in future versions.
-
-6. **Parameters**
-    - **blob_storage_connection_string:** Azure Blob Storage Connection String [Access Keys > Connection string]
-    - **blob_storage_container_name:** Container name where telemetry data will be stored (e.g., "sap-telemetry")
+7. **Parameters**
+   
+   **Option 1: Direct Connection String (Not Recommended for Production)**
+   - **blob_storage_connection_string:** Azure Blob Storage Connection String [Access Keys > Connection string]
+   - **blob_storage_container_name:** Container name (e.g., "sap-telemetry")
+   
+   **Option 2: Key Vault Secret (Recommended for Production)**
+   - **blob_storage_key_vault_secret_id:** Secret Identifier from Key Vault
+   - **blob_storage_container_name:** Container name (e.g., "sap-telemetry")
+   - **msi_client_id:** (Optional) Managed Identity Client ID - leave empty for system-assigned identity
